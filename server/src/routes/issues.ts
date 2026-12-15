@@ -15177,6 +15177,7 @@ export function issueRoutes(
         },
         req.actor,
       );
+      let childDeduplicationReason: "idempotency_key" | "recent_open_title" | null = null;
       const { issue, parentBlockerAdded } = await svc.createChild(parent.id, {
         ...createBody,
         ...structuredChildPatch,
@@ -15207,9 +15208,21 @@ export function issueRoutes(
         actorUserId: actor.actorType === "user" ? actor.actorId : null,
         watchdogActorRunId: actor.runId,
         assertCanReuseIssue: (existing) => assertCanReuseCreatedIssue(req, existing),
+        onDeduplicated: (reason: "idempotency_key" | "recent_open_title") => {
+          childDeduplicationReason = reason;
+        },
       });
       for (const pub of childChannelPublications) {
         publishActivity(pub);
+      }
+      if (childDeduplicationReason) {
+        res.status(200).json({
+          ...stripIssueClaimTokenHash(issue),
+          channelPath: await resolveVisibleChannelPathForIssue(req, issue),
+          deduplicated: true,
+          deduplicationReason: childDeduplicationReason,
+        });
+        return;
       }
       await externalObjectsSvc.syncIssueSafely(issue.id);
 
@@ -15442,6 +15455,8 @@ export function issueRoutes(
         }
       }
 
+      const isSerializedBlocked = (issue: { id: string; status: string }) =>
+        serializedBlockedChildIds.has(issue.id) && issue.status === "blocked";
       const result = await svc.decomposeAcceptedPlan(sourceIssue.id, {
         acceptedPlanRevisionId: req.body.acceptedPlanRevisionId,
         children: normalizedChildren,
@@ -15477,7 +15492,9 @@ export function issueRoutes(
                   existingSerializedChild?.id ??
                   result.newlyCreatedIssues[0]?.id ??
                   null,
-                serializedBlockedChildIssueIds: [...serializedBlockedChildIds],
+                serializedBlockedChildIssueIds: result.newlyCreatedIssues
+                  .filter((issue) => isSerializedBlocked(issue))
+                  .map((issue) => issue.id),
               }
             : {}),
         },
@@ -15505,7 +15522,7 @@ export function issueRoutes(
             ...(serializationContext
               ? {
                   watchdogFollowUpsSerialized: true,
-                  serializedBlocked: serializedBlockedChildIds.has(issue.id),
+                  serializedBlocked: isSerializedBlocked(issue),
                 }
               : {}),
           },
@@ -15541,7 +15558,7 @@ export function issueRoutes(
         }
 
         await retainBacklogHumanAssignment(db, issue, actor);
-        if (!serializedBlockedChildIds.has(issue.id)) {
+        if (!isSerializedBlocked(issue)) {
           void queueIssueAssignmentWakeup({
             heartbeat,
             issue,
