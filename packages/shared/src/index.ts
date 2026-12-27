@@ -2173,6 +2173,8 @@ export {
   projectContextArtifactLinkSchema,
   projectContextInputSchema,
   createProjectSchema,
+  createProjectToolInputSchema,
+  createProjectToolInputJsonSchema,
   updateProjectSchema,
   addProjectAccessMemberSchema,
   createProjectWorkspaceSchema,
