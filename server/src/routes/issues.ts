@@ -414,6 +414,7 @@ import {
   assertAuthenticated,
   assertBoard,
   assertCompanyAccess,
+  assertCompanyReadAccess,
   getAccessibleResource,
   getActorInfo,
   hasCompanyAccess,
@@ -12592,7 +12593,7 @@ export function issueRoutes(
     validate(externalObjectSummariesSchema),
     async (req, res) => {
       const companyId = req.params.companyId as string;
-      assertCompanyAccess(req, companyId);
+      assertCompanyReadAccess(req, companyId);
       const readableIds = await readableIssueIds(req, companyId, req.body.issueIds);
       const summaries = await externalObjectsSvc.getIssueSummaries(
         companyId,
